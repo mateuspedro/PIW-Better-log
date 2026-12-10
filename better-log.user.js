@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         PIW — Botão Log de Capturas na sidebar
 // @namespace    http://tampermonkey.net/
-// @version      1.5.0
-// @description  Adiciona o botão 📜 na sidebar do PIW-QOL que abre o Log de Capturas com filtros persistentes, ordenação, ícones e botão de limpar histórico. Exibe 10 linhas com scroll, adapta-se ao viewport e auto-refresh a cada 40s quando a aba está visível.
+// @version      1.6.0
+// @description  Adiciona o botão 📜 na sidebar do PIW-QOL que abre o Log de Capturas com filtros persistentes, ordenação, ícones e botão de limpar histórico. Janela redimensionável pela alça no canto, modo reduzido, scroll, adapta-se ao viewport e auto-refresh a cada 40s quando a aba está visível.
 // @author       KizaniN
 // @match        https://poke.idleworld.online/play*
 // @grant        none
@@ -19,6 +19,12 @@
     const AUTO_REFRESH_MS = 40000;
     const VISIBLE_ROWS = 10;          // linhas visíveis antes do scroll
     const ROW_HEIGHT_ESTIMATE = 46;   // altura aproximada de uma linha (px)
+    const COMPACT_VISIBLE_ROWS = 10;  // linhas visíveis no modo reduzido
+    const COMPACT_ROW_HEIGHT = 30;    // altura de uma linha no modo reduzido (px)
+    const MIN_WINDOW_WIDTH = 300;
+    const MIN_WINDOW_HEIGHT = 240;
+    const STORAGE_COMPACT = 'script_capture_log_compact_v1';
+    const STORAGE_SIZE = 'script_capture_log_size_v1';
 
     // ===== Interceptação do WebSocket para detectar capturas em tempo real =====
     const NativeWebSocket = window.WebSocket;
@@ -255,6 +261,21 @@
         } catch {}
     }
 
+    function clampNumber(value, min, max) {
+        return Math.min(max, Math.max(min, value));
+    }
+    function loadCaptureLogSize() {
+        try {
+            const size = JSON.parse(localStorage.getItem(STORAGE_SIZE) || 'null');
+            return Number.isFinite(size?.width) && Number.isFinite(size?.height) ? size : null;
+        } catch {
+            return null;
+        }
+    }
+    function loadCaptureLogCompact() {
+        return localStorage.getItem(STORAGE_COMPACT) === 'true';
+    }
+
     // ===== Clamp de posição para manter a janela dentro do viewport =====
     function clampModalPosition(left, top, width, height) {
         const maxLeft = Math.max(0, window.innerWidth - width);
@@ -278,15 +299,20 @@
             ivMin: savedFilters.ivMin,
             ivMax: savedFilters.ivMax,
             allRows: [],
-            loading: false
+            loading: false,
+            compact: loadCaptureLogCompact()
         };
 
         const STORAGE_POS = 'script_capture_log_pos_v1';
         let savedPos = null;
         try { savedPos = JSON.parse(localStorage.getItem(STORAGE_POS) || 'null'); } catch {}
 
+        // Tamanho salvo pelo usuário na alça do canto; sem ele, a largura segue o viewport
+        const savedSize = loadCaptureLogSize();
         // Largura e altura coerentes com o viewport (10 linhas + header + filtros + rodapé)
-        const modalWidth = Math.min(560, Math.max(320, window.innerWidth * 0.94));
+        const modalWidth = savedSize
+            ? clampNumber(savedSize.width, MIN_WINDOW_WIDTH, window.innerWidth - 8)
+            : Math.min(560, Math.max(320, window.innerWidth * 0.94));
         const listMaxHeight = VISIBLE_ROWS * ROW_HEIGHT_ESTIMATE + (VISIBLE_ROWS - 1) * 5; // 5 = gap
 
         let initialStyle;
@@ -306,6 +332,7 @@
                     <span>📜 Log de Capturas</span>
                     <span class="script-capture-log-totals" style="margin-left:8px;font-size:11px;color:#a0aec0;font-weight:400;"></span>
                     <button class="script-capture-log-refresh mk-bulk-btn" type="button" title="Atualizar agora" style="margin-left:auto;font-size:11px;padding:2px 6px;cursor:pointer;">↻</button>
+                    <button class="script-capture-log-compact mk-bulk-btn" type="button" title="Alternar modo reduzido" style="font-size:11px;padding:2px 6px;cursor:pointer;white-space:nowrap;"></button>
                     <button class="script-capture-log-close" type="button" aria-label="Fechar" style="background:none;border:0;color:#a0aec0;font-size:20px;cursor:pointer;margin-left:4px;padding:0 4px;">×</button>
                 </div>
                 <div style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;overflow:hidden;flex:1;min-height:0;">
@@ -338,6 +365,7 @@
                         <button class="script-cl-clear mk-bulk-btn" type="button" style="margin-left:auto;font-size:11px;padding:3px 10px;color:#feb2b2;border-color:#71313c;">🗑 Limpar histórico</button>
                     </div>
                 </div>
+                <div class="script-cl-resize" title="Arraste para redimensionar (duplo clique restaura o tamanho padrão)" style="position:absolute;right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;touch-action:none;border-bottom-right-radius:10px;background:linear-gradient(135deg,transparent 0 45%,rgba(200,170,110,.55) 45% 55%,transparent 55% 65%,rgba(200,170,110,.55) 65% 75%,transparent 75%);"></div>
             </div>`;
         document.body.appendChild(backdrop);
 
@@ -428,6 +456,80 @@
         }
         window.addEventListener('resize', onWindowResize);
 
+        // ===== Tamanho da janela e modo reduzido =====
+        const defaultWidthCss = 'min(560px,94vw)';
+        const defaultMaxHeightCss = '70vh';
+        const compactBtn = backdrop.querySelector('.script-capture-log-compact');
+        const resizeHandle = backdrop.querySelector('.script-cl-resize');
+        let hasCustomSize = savedSize !== null;
+        if (hasCustomSize) {
+            modal.style.width = `${modalWidth}px`;
+            modal.style.height = `${clampNumber(savedSize.height, MIN_WINDOW_HEIGHT, window.innerHeight - 8)}px`;
+            modal.style.maxHeight = 'none';
+        }
+        function applyListHeight() {
+            if (hasCustomSize) {
+                listEl.style.maxHeight = 'none';
+                return;
+            }
+            const rows = state.compact ? COMPACT_VISIBLE_ROWS : VISIBLE_ROWS;
+            const rowHeight = state.compact ? COMPACT_ROW_HEIGHT : ROW_HEIGHT_ESTIMATE;
+            listEl.style.maxHeight = `${rows * rowHeight + (rows - 1) * 5}px`;
+        }
+        function syncCompactButton() {
+            compactBtn.textContent = state.compact ? '▦ Normal' : '▤ Reduzido';
+            compactBtn.classList.toggle('on', state.compact);
+        }
+        syncCompactButton();
+        applyListHeight();
+        compactBtn.addEventListener('click', () => {
+            state.compact = !state.compact;
+            try { localStorage.setItem(STORAGE_COMPACT, String(state.compact)); } catch {}
+            syncCompactButton();
+            applyListHeight();
+            render();
+        });
+
+        let resizeStart = null;
+        resizeHandle.addEventListener('pointerdown', event => {
+            const rect = modal.getBoundingClientRect();
+            modal.style.setProperty('left', `${rect.left}px`, 'important');
+            modal.style.setProperty('top', `${rect.top}px`, 'important');
+            modal.style.transform = 'none';
+            modal.style.maxHeight = 'none';
+            resizeStart = { x: event.clientX, y: event.clientY, width: rect.width, height: rect.height, left: rect.left, top: rect.top };
+            resizeHandle.setPointerCapture?.(event.pointerId);
+            event.preventDefault();
+        });
+        resizeHandle.addEventListener('pointermove', event => {
+            if (!resizeStart) return;
+            const width = clampNumber(resizeStart.width + event.clientX - resizeStart.x, MIN_WINDOW_WIDTH, window.innerWidth - resizeStart.left - 4);
+            const height = clampNumber(resizeStart.height + event.clientY - resizeStart.y, MIN_WINDOW_HEIGHT, window.innerHeight - resizeStart.top - 4);
+            modal.style.width = `${width}px`;
+            modal.style.height = `${height}px`;
+            hasCustomSize = true;
+            applyListHeight();
+        });
+        const endResize = () => {
+            if (!resizeStart) return;
+            resizeStart = null;
+            const rect = modal.getBoundingClientRect();
+            try {
+                localStorage.setItem(STORAGE_SIZE, JSON.stringify({ width: Math.round(rect.width), height: Math.round(rect.height) }));
+                localStorage.setItem(STORAGE_POS, JSON.stringify({ left: rect.left, top: rect.top }));
+            } catch {}
+        };
+        resizeHandle.addEventListener('pointerup', endResize);
+        resizeHandle.addEventListener('pointercancel', endResize);
+        resizeHandle.addEventListener('dblclick', () => {
+            hasCustomSize = false;
+            modal.style.width = defaultWidthCss;
+            modal.style.height = '';
+            modal.style.maxHeight = defaultMaxHeightCss;
+            try { localStorage.removeItem(STORAGE_SIZE); } catch {}
+            applyListHeight();
+        });
+
         const fmtDate = iso => {
             const d = new Date(iso);
             const pad = n => String(n).padStart(2, '0');
@@ -471,10 +573,22 @@
                 ? '<span title="Primeira captura desta espécie!" style="display:inline-block;margin-left:4px;padding:1px 5px;border-radius:4px;background:#6feb47;color:#fff;font-size:9px;font-weight:800;letter-spacing:.5px;vertical-align:middle;">🆕 1ª</span>'
                 : '';
             const iconUrl = getPokemonIconUrl(r.speciesId) || '';
+            const iconSize = state.compact ? 22 : 30;
             const iconHTML = iconUrl
-                ? `<img src="${escapeHTML(iconUrl)}" alt="" style="width:30px;height:30px;object-fit:contain;image-rendering:pixelated;" onerror="this.style.display='none'">`
-                : `<span style="display:inline-block;width:30px;height:30px;border-radius:50%;border:1px solid #1a1a1a;background:linear-gradient(to bottom,#e53e3e 0%,#e53e3e 46%,#1a1a1a 46%,#1a1a1a 54%,#f7fafc 54%,#f7fafc 100%);"></span>`;
+                ? `<img src="${escapeHTML(iconUrl)}" alt="" style="width:${iconSize}px;height:${iconSize}px;object-fit:contain;image-rendering:pixelated;" onerror="this.style.display='none'">`
+                : `<span style="display:inline-block;width:${iconSize}px;height:${iconSize}px;border-radius:50%;border:1px solid #1a1a1a;background:linear-gradient(to bottom,#e53e3e 0%,#e53e3e 46%,#1a1a1a 46%,#1a1a1a 54%,#f7fafc 54%,#f7fafc 100%);"></span>`;
             const row = document.createElement('div');
+            if (state.compact) {
+                row.style.cssText = `display:grid;grid-template-columns:22px minmax(0,1fr) auto auto auto;gap:6px;align-items:center;background:#14222d;border:1px solid #1f3545;border-radius:6px;padding:3px 6px;color:#e2e8f0;font-size:11px;min-height:${COMPACT_ROW_HEIGHT}px;box-sizing:border-box;`;
+                row.innerHTML = `
+                    <span style="display:inline-flex;align-items:center;justify-content:center;">${iconHTML}</span>
+                    <b style="min-width:0;color:#fff;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${shinyTag}${escapeHTML(r.name || '—')}${firstCatchTag}</b>
+                    <b style="color:${qualityColor};font-weight:800;font-size:10px;white-space:nowrap;">${escapeHTML(qualityLabel)}</b>
+                    <span style="color:#cbd5e0;font-size:10px;white-space:nowrap;">IV <b>${ivTotal}</b></span>
+                    <span style="color:#cbd5e0;font-size:10px;white-space:nowrap;">Nv <b>${Number(r.level ?? 0)}</b></span>
+                `;
+                return row;
+            }
             row.style.cssText = 'display:grid;grid-template-columns:34px minmax(120px,1.4fr) minmax(100px,1fr) minmax(70px,0.7fr) minmax(70px,0.7fr);gap:8px;align-items:center;background:#14222d;border:1px solid #1f3545;border-radius:7px;padding:6px 8px;color:#e2e8f0;font-size:12px;min-height:${ROW_HEIGHT_ESTIMATE - 10}px;box-sizing:border-box;';
             row.innerHTML = `
                 <span style="width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;">${iconHTML}</span>
