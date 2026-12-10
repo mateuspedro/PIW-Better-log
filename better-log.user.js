@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PIW — Botão Log de Capturas na sidebar
 // @namespace    http://tampermonkey.net/
-// @version      1.6.0
+// @version      1.6.1
 // @description  Adiciona o botão 📜 na sidebar do PIW-QOL que abre o Log de Capturas com filtros persistentes, ordenação, ícones e botão de limpar histórico. Janela redimensionável pela alça no canto, modo reduzido, scroll, adapta-se ao viewport e auto-refresh a cada 40s quando a aba está visível.
 // @author       KizaniN
 // @match        https://poke.idleworld.online/play*
@@ -185,6 +185,80 @@
                 color: #e2e8f0;
                 border-color: #3a5a70;
             }
+            /* Layout responsivo: o painel é o container, então reage à largura dele ao redimensionar */
+            .script-custom-capture-log {
+                container-type: inline-size;
+            }
+            .script-custom-capture-log .script-capture-log-titlebar > span:first-child {
+                min-width: 0;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            .script-custom-capture-log .script-capture-log-totals {
+                flex: 1 1 auto;
+                min-width: 0;
+                overflow: hidden;
+                white-space: nowrap;
+                text-overflow: ellipsis;
+            }
+            .script-custom-capture-log .script-capture-log-titlebar > button {
+                flex-shrink: 0;
+            }
+            .script-custom-capture-log .script-cl-tabs > button {
+                flex: 1 1 0;
+                min-width: 0;
+            }
+            .script-custom-capture-log .script-cl-filters {
+                grid-template-columns: minmax(0,1.4fr) repeat(2,minmax(0,.7fr)) minmax(0,1fr);
+            }
+            .script-custom-capture-log .script-cl-filters > * {
+                min-width: 0;
+                width: 100%;
+                box-sizing: border-box;
+            }
+            .script-custom-capture-log .script-cl-status {
+                min-width: 0;
+            }
+            .script-custom-capture-log .script-cl-list-footer {
+                flex: 1 1 auto;
+                min-width: 0;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            .script-custom-capture-log .script-cl-row-full {
+                display: grid;
+                grid-template-columns: 34px minmax(0,1.4fr) minmax(0,1fr) minmax(0,.7fr) minmax(0,.7fr);
+                gap: 8px;
+                align-items: center;
+            }
+            .script-custom-capture-log .script-cl-row-stats {
+                display: contents;
+            }
+            @container (max-width: 460px) {
+                .script-custom-capture-log .script-cl-filters {
+                    grid-template-columns: minmax(0,1fr) minmax(0,1fr);
+                }
+                .script-custom-capture-log .script-cl-filters > .script-cl-search,
+                .script-custom-capture-log .script-cl-filters > select {
+                    grid-column: 1 / -1;
+                }
+                .script-custom-capture-log .script-cl-row-full {
+                    grid-template-columns: 34px minmax(0,1fr);
+                    gap: 3px 8px;
+                }
+                .script-custom-capture-log .script-cl-row-icon {
+                    grid-row: 1 / span 2;
+                }
+                .script-custom-capture-log .script-cl-row-stats {
+                    display: flex;
+                    flex-wrap: wrap;
+                    gap: 2px 10px;
+                    grid-column: 2;
+                    min-width: 0;
+                }
+            }
         `;
         (document.head || document.documentElement).appendChild(css);
     })();
@@ -336,12 +410,12 @@
                     <button class="script-capture-log-close" type="button" aria-label="Fechar" style="background:none;border:0;color:#a0aec0;font-size:20px;cursor:pointer;margin-left:4px;padding:0 4px;">×</button>
                 </div>
                 <div style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;overflow:hidden;flex:1;min-height:0;">
-                    <div style="display:flex;gap:5px;">
-                        <button class="mk-bulk-btn script-cl-tab" data-tab="all" type="button">Todos</button>
+                    <div class="script-cl-tabs" style="display:flex;gap:5px;">
+
                         <button class="mk-bulk-btn script-cl-tab" data-tab="shiny" type="button">✨ Shiny</button>
                         <button class="mk-bulk-btn script-cl-tab" data-tab="normal" type="button">Normais</button>
                     </div>
-                    <div style="display:grid;grid-template-columns:1.4fr repeat(2,minmax(70px,0.7fr)) 1fr;gap:5px;background:#101d27;border:1px solid #203544;border-radius:7px;padding:6px;">
+                    <div class="script-cl-filters" style="display:grid;gap:5px;background:#101d27;border:1px solid #203544;border-radius:7px;padding:6px;">
                         <input class="script-cl-search" type="search" placeholder="Buscar Pokémon..." style="background:#0c161f;color:#e2e8f0;border:1px solid #273f52;border-radius:5px;padding:5px 7px;font-size:12px;">
                         <input class="script-cl-iv-min" type="number" min="0" max="192" placeholder="IV mín." style="background:#0c161f;color:#e2e8f0;border:1px solid #273f52;border-radius:5px;padding:5px 7px;font-size:12px;">
                         <input class="script-cl-iv-max" type="number" min="0" max="192" placeholder="IV máx." style="background:#0c161f;color:#e2e8f0;border:1px solid #273f52;border-radius:5px;padding:5px 7px;font-size:12px;">
@@ -589,16 +663,19 @@
                 `;
                 return row;
             }
-            row.style.cssText = 'display:grid;grid-template-columns:34px minmax(120px,1.4fr) minmax(100px,1fr) minmax(70px,0.7fr) minmax(70px,0.7fr);gap:8px;align-items:center;background:#14222d;border:1px solid #1f3545;border-radius:7px;padding:6px 8px;color:#e2e8f0;font-size:12px;min-height:${ROW_HEIGHT_ESTIMATE - 10}px;box-sizing:border-box;';
+            row.className = 'script-cl-row-full';
+            row.style.cssText = 'background:#14222d;border:1px solid #1f3545;border-radius:7px;padding:6px 8px;color:#e2e8f0;font-size:12px;min-height:${ROW_HEIGHT_ESTIMATE - 10}px;box-sizing:border-box;';
             row.innerHTML = `
-                <span style="width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;">${iconHTML}</span>
+                <span class="script-cl-row-icon" style="width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;">${iconHTML}</span>
                 <span style="min-width:0;">
                     <b style="display:block;color:#fff;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${shinyTag}${escapeHTML(r.name || '—')}${firstCatchTag}</b>
                     <small style="color:#a0aec0;font-size:10px;">${escapeHTML(fmtDate(r.at))} · ${escapeHTML(r.ballName || '—')}</small>
                 </span>
-                <span><b style="color:${qualityColor};font-weight:800;font-size:11px;">${escapeHTML(qualityLabel)}</b></span>
-                <span style="color:#cbd5e0;font-size:11px;">IV <b>${ivTotal}</b>/192</span>
-                <span style="color:#cbd5e0;font-size:11px;">Nv <b>${Number(r.level ?? 0)}</b></span>
+                <span class="script-cl-row-stats">
+                    <span><b style="color:${qualityColor};font-weight:800;font-size:11px;">${escapeHTML(qualityLabel)}</b></span>
+                    <span style="color:#cbd5e0;font-size:11px;">IV <b>${ivTotal}</b>/192</span>
+                    <span style="color:#cbd5e0;font-size:11px;">Nv <b>${Number(r.level ?? 0)}</b></span>
+                </span>
             `;
             return row;
         };
